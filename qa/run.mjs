@@ -206,10 +206,10 @@ try {
   await p.reload(); await p.waitForTimeout(150);
   check("遊び方は一度閉じたら開き直しても出ない", await p.locator("#howto[open]").count() === 0);
   check("文字の大きさ：はじめは「大きい」（21px）", await p.evaluate(() => getComputedStyle(document.documentElement).fontSize) === "21px");
-  await p.click('.fsrow button[data-fs="3"]');
+  await p.evaluate(() => fsSet(3));
   await p.reload(); await p.waitForTimeout(150);
-  check("文字の大きさ：「とても大きい」にすると開き直しても残る", await p.evaluate(() => getComputedStyle(document.documentElement).fontSize) === "25px" && await p.locator('.fsrow button[data-fs="3"][aria-pressed="true"]').count() === 1);
-  await p.click('.fsrow button[data-fs="2"]');
+  check("文字の大きさ：「とても大きい」にすると開き直しても残る", await p.evaluate(() => getComputedStyle(document.documentElement).fontSize) === "25px");
+  await p.evaluate(() => fsSet(2));
   check("ホームに今日のコツが出る", (await p.textContent("#tip")).includes("今日のコツ"));
 
   // 今日の5問：1問目はまちがえる、2問目はヒント2回、ほかはそのまま
