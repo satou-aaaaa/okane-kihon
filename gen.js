@@ -36,10 +36,36 @@
   // 利息制限法の上限金利（元本 10万円未満 20%・100万円未満 18%・それ以上 15%）
   const seigen = (A) => (A < 100000 ? 20 : A < 1000000 ? 18 : 15);
 
+  // 2026-12-24 以降の日の問題（と、日付の無い練習・とことん）だけ、選び肢の正解を大きさの何番目にするかをばらけさせる（過去の日は変えない）
+  const FRESH_FROM = "2026-12-24";
+  let curFresh = false;
+  const isFresh = (tag) => { const m = /\|(\d{4}-\d\d-\d\d):/.exec(String(tag || "")); return !m || m[1] >= FRESH_FROM; };
+  // 正解が小さい方から r 番目（0〜3）になるよう、正解より小さいまちがいを r 個・大きいまちがいを 3−r 個、候補の順に選ぶ。
+  // 先頭の must 個（よくある思いちがい。QA が必ず入ると確かめる）は、小さい・大きいにかかわらず必ず入れる（足りない側は反対側から足す）
+  // 正解の順（0〜3）を、先頭と最後を2倍の重みにして選ぶ（思いちがいで片側が決まっていても、真ん中が半分ほどになるように）。R を1回だけ引く
+  const rankOf = (R, a, b) => { const W = [2, 1, 1, 2]; let x = R() * W.slice(a, b + 1).reduce((p, q) => p + q, 0); for (let r = a; r <= b; r++) { x -= W[r]; if (x < 0) return r; } return b; };
+  function placed(R, ans, list, ok, must = 1) {
+    const forced = [];
+    for (const c of list.slice(0, must)) if (ok(c, forced)) forced.push(c);
+    const lo = forced.filter((c) => c < ans), hi = forced.filter((c) => c > ans), r = rankOf(R, lo.length, 3 - hi.length), rest = [];
+    for (const c of list) {
+      if (forced.includes(c) || !ok(c, [...lo, ...hi])) continue;
+      if (c < ans && lo.length < r) lo.push(c); else if (c > ans && hi.length < 3 - r) hi.push(c); else rest.push(c);
+    }
+    for (const c of rest) { if (lo.length + hi.length >= 3) break; if (ok(c, [...lo, ...hi])) (c < ans ? lo : hi).push(c); }
+    return [...lo, ...hi];
+  }
+  const EXT = [0.3, 0.4, 0.5, 0.55, 0.65, 0.75, 0.85, 0.95, 1.05, 1.1, 1.2, 1.3, 1.4, 1.6, 1.8, 2.5, 3];
+
   // まちがいの選び肢：答えと gap（ふだん3%）以上はなれ、たがいにも gap 以上はなれたものを、候補の順に3つ（足りなければ予備から）
-  function opts(R, ans, cands, round, gap = 0.03) {
+  function opts(R, ans, cands, round, gap = 0.03, must = 1) {
     const out = [], far = (a, b) => Math.abs(a - b) / Math.max(a, b) >= gap;
     const spare = [0.8, 1.25, 0.6, 1.5, 0.9, 1.12, 0.45, 2, 0.7, 1.35].map((k) => ans * k);
+    if (curFresh) {
+      const list = [...cands, ...spare, ...EXT.map((k) => ans * k)].map(round).filter((c) => c > 0);
+      const w = placed(R, ans, list, (c, got) => far(c, ans) && got.every((o) => far(o, c)), must);
+      return shuffle(R, [ans, ...w]);
+    }
     for (const c0 of [...cands, ...spare]) {
       const c = round(c0);
       if (!(c > 0) || !far(c, ans) || out.some((o) => !far(o, c))) continue;
@@ -47,7 +73,12 @@
     }
     return shuffle(R, [ans, ...out]);
   }
-  const iopts = (R, ans, cands) => { const out = []; for (const c of [...cands, ans + 3, ans - 3, ans * 2, ans + 6, ans + 1, ans - 1, ans + 2, ans - 2]) { const v = Math.round(c); if (v > 0 && v !== ans && !out.includes(v)) out.push(v); if (out.length === 3) break; } return shuffle(R, [ans, ...out]); };
+  const iopts = (R, ans, cands) => {
+    if (curFresh) {
+      const list = [...cands, ans + 3, ans - 3, ans * 2, ans + 6, ans + 1, ans - 1, ans + 2, ans - 2, ans + 4, ans - 4, ans + 5, ans - 5, ans + 8, ans - 8].map(Math.round);
+      return shuffle(R, [ans, ...placed(R, ans, list, (c, got) => c > 0 && c !== ans && !got.includes(c))]);
+    }
+    const out = []; for (const c of [...cands, ans + 3, ans - 3, ans * 2, ans + 6, ans + 1, ans - 1, ans + 2, ans - 2]) { const v = Math.round(c); if (v > 0 && v !== ans && !out.includes(v)) out.push(v); if (out.length === 3) break; } return shuffle(R, [ans, ...out]); };
 
   const SUBS = ["動画の見放題", "音楽の聞き放題", "電子書籍の読み放題", "写真の保存（クラウド）", "語学の学習アプリ", "ゲームの遊び放題", "スポーツの中継", "料理のレシピ集"];
   const TAXI = [["おにぎり（持ち帰り）", 1], ["お弁当（持ち帰り）", 1], ["食パン", 1], ["牛乳", 1], ["りんご", 1], ["ノート", 0], ["電池", 0], ["シャンプー", 0], ["かさ", 0], ["ハンカチ", 0], ["洗たく用の洗ざい", 0], ["お茶のペットボトル", 1]];
@@ -95,7 +126,7 @@
         why: `${man(B)}×${r}%÷12＝${yen(ans)}。残高が多いほど、毎月の手数料も多くなります。`, p: { B, r } }; } },
     { id: "seigen", lv: 1, name: "利息の上限（法律）", look: "借りる金額が大きいほど、上限の金利は低くなります。", make(R) {
       const A = 10000 * pick(R, [3, 5, 8, 9, 10, 20, 30, 50, 80, 99, 100, 150, 200, 300]), ans = seigen(A);
-      return { scene: [["借りるお金", man(A)], ["決まり", "利息制限法"]], q: "法律で決まっている金利の上限は？", unit: "pct", ans, opts: shuffle(R, [15, 18, 20, 25]),
+      return { scene: [["借りるお金", man(A)], ["決まり", "利息制限法"]], q: "法律で決まっている金利の上限は？", unit: "pct", ans, opts: curFresh ? iopts(R, ans, [10, 12, 15, 18, 20, 25, 30, 35]) : shuffle(R, [15, 18, 20, 25]),
         why: "10万円未満は年20%、100万円未満は年18%、100万円以上は年15%までです。", p: { A } }; } },
     { id: "r72", lv: 1, name: "72の法則", look: "72を金利（%）でわると、2倍になるおよその年数です。", make(R) {
       const r = pick(R, [1, 2, 3, 4, 6, 8, 9, 12]), ans = 72 / r;
@@ -137,7 +168,7 @@
     // ---- ひねり（2つの決まりが重なる。今日の5問の4問目に TWIST_FROM の日から出す。kindsOf には入れない）----
     { id: "taxmix", lv: 1, tw: true, name: "8%と10%をいっしょに買う", look: "食べ物は8%、それ以外は10%。別々に計算してたします。", make(R) {
       const fd = TAXI.filter((x) => x[1]), nf = TAXI.filter((x) => !x[1]), [a] = pick(R, fd), [b] = pick(R, nf), pa = 100 * ri(R, 3, 30), pb = 100 * ri(R, 3, 30), ans = (pa * 108 + pb * 110) / 100;
-      return { scene: [["買う物1", `${a} ${yen(pa)}`], ["買う物2", `${b} ${yen(pb)}`], ["値段", "どちらも税ぬき"], ["いつ", "2026年11月"]], q: "税こみの合計は？", unit: "yen", ans, opts: opts(R, ans, [((pa + pb) * 110) / 100, ((pa + pb) * 108) / 100, (pa * 110 + pb * 108) / 100], Math.round, 0.005),
+      return { scene: [["買う物1", `${a} ${yen(pa)}`], ["買う物2", `${b} ${yen(pb)}`], ["値段", "どちらも税ぬき"], ["いつ", "2026年11月"]], q: "税こみの合計は？", unit: "yen", ans, opts: opts(R, ans, [((pa + pb) * 110) / 100, ((pa + pb) * 108) / 100, (pa * 110 + pb * 108) / 100], Math.round, 0.005, 2),
         why: `${yen(pa)}×1.08＋${yen(pb)}×1.1＝${yen(ans)}。税率は品ごとに分けます。`, p: { pa, pb } }; } },
     { id: "rishizei", lv: 1, tw: true, name: "利息から税金が引かれる", look: "まず1年の利息を出し、そこから約2割の税金を引きます。", make(R) {
       const P = 100000 * ri(R, 2, 30), r = pick(R, [1, 2, 3]), I = (P * r) / 100, ans = afterTax(I);
@@ -171,6 +202,7 @@
   function make(tag) {
     const [kind] = String(tag).split("|"), k = BY[kind];
     if (!k) return null;
+    curFresh = isFresh(tag);
     const p = k.make(rng(seedOf(tag)));
     return { tag, kind, lv: k.lv, name: k.name, look: k.look, approx: false, parts: null, ...p };
   }
@@ -191,12 +223,36 @@
     if (date >= TWIST_FROM) n[1] = pickN(rng(seedOf("twist:" + date)), twistKinds(), 1)[0]; // ほかの4問の選び方は変えない
     return [...e, ...n, ...h].map((id, i) => `${id}|${date}:d${i}`);
   }
-  // 上級の3問（むずかしいだけ・今日の5問のむずかしいとは別の種類）
+  // 上級の3問（むずかしいだけ・今日の5問のむずかしいとは別の種類）。
+  // 2026-12-24 以降の日は、前の日の上級に出た種類を出さず、前の2日の種類も後回しにする（毎日同じ問いが続かないように）。
+  // むずかしい種類は6つで、今日のむずかしいを除くと5つ。前の日を避けるには足りないので、足りない分は HARD_EXTRA（ふつうの種類）から足す。過去の日（〜12-23）は今までの選び方のまま変えない
+  const HARD_FROM = "2026-12-24", HARD_EXTRA = ["bunkatsu"];
+  const DAY = 864e5, dayStr = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const hardOld = (date) => {
+    const dh = dailyTags(date)[4].split("|")[0], R = rng(seedOf("hard:" + date));
+    return pickN(R, kindsOf(2).filter((x) => x !== dh), 3);
+  };
+  const hardMemo = new Map();
+  function hardKinds(date) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(date) || date < HARD_FROM) return hardOld(date);
+    if (hardMemo.has(date)) return hardMemo.get(date);
+    // HARD_FROM から順に決める（前の日の結果を使うため）。同じ日付はいつも同じ結果になる
+    for (let ms = Date.parse(HARD_FROM); dayStr(ms) <= date; ms += DAY) {
+      const d = dayStr(ms);
+      if (hardMemo.has(d)) continue;
+      const p1 = hardKinds(dayStr(ms - DAY)), p2 = hardKinds(dayStr(ms - 2 * DAY));
+      const dh = dailyTags(d)[4].split("|")[0], R = rng(seedOf("hard:" + d)), pool = [...kindsOf(2), ...HARD_EXTRA].filter((x) => x !== dh);
+      const h = pickN(R, pool.filter((x) => !p1.includes(x) && !p2.includes(x)), 3);
+      if (h.length < 3) h.push(...pickN(R, pool.filter((x) => !h.includes(x) && !p1.includes(x)), 3 - h.length));
+      if (h.length < 3) h.push(...pickN(R, pool.filter((x) => !h.includes(x)), 3 - h.length));
+      hardMemo.set(d, h);
+    }
+    return hardMemo.get(date);
+  }
   function hardTags(date) {
-    const dh = dailyTags(date)[4].split("|")[0], R = rng(seedOf("hard:" + date)), h = pickN(R, kindsOf(2).filter((x) => x !== dh), 3);
-    return h.map((id, i) => `${id}|${date}:h${i}`);
+    return hardKinds(date).map((id, i) => `${id}|${date}:h${i}`);
   }
 
-  const OKANE = { KINDS, BY, LV, kindsOf, twistKinds, TWIST_FROM, seedOf, rng, make, fmt, yen, comma, dailyTags, hardTags, pickN, calc: { bunkatsu, ribo, fukuri, tsumitate, afterTax, seigen }, TABLES: { FK, IF, RB, BR, LN } };
+  const OKANE = { KINDS, BY, LV, kindsOf, twistKinds, TWIST_FROM, seedOf, rng, make, fmt, yen, comma, dailyTags, hardTags, HARD_FROM, HARD_EXTRA, FRESH_FROM, pickN, calc: { bunkatsu, ribo, fukuri, tsumitate, afterTax, seigen }, TABLES: { FK, IF, RB, BR, LN } };
   if (typeof module !== "undefined" && module.exports) module.exports = OKANE; else root.OKANE = OKANE;
 })(typeof self !== "undefined" ? self : this);
