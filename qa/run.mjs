@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { checkTransfer } from "./transfer-check.mjs";
 import { checkSwStall } from "./sw-check.mjs";
 import { checkDepth } from "./depth-check.mjs";
@@ -113,7 +114,7 @@ const SOLVE = {
     { const R = G.rng(G.seedOf("day:" + d)), old = [...G.pickN(R, G.kindsOf(0), 2), ...G.pickN(R, G.kindsOf(1), 2), ...G.pickN(R, G.kindsOf(2), 1)];
       const tw = d >= G.TWIST_FROM;
       if (dk.some((k, j) => j !== 3 && k !== old[j]) || (tw ? !G.twistKinds().includes(dk[3]) : dk[3] !== old[3])) bad.push(d + " ひねり"); }
-    if (hl.length !== 3 || new Set(hk).size !== 3 || hk.some((k) => G.BY[k].lv !== 2) || hk.includes(dk[4])) bad.push(d + " 上級");
+    if (hl.length !== 3 || new Set(hk).size !== 3 || hk.some((k) => G.BY[k].lv !== 2 && !(d >= G.HARD_FROM && G.HARD_EXTRA.includes(k))) || hk.includes(dk[4])) bad.push(d + " 上級");
     if (JSON.stringify(dl) !== JSON.stringify(G.dailyTags(d))) bad.push(d + " 同じにならない");
     if ([...dl, ...hl].some((t) => !G.make(t))) bad.push(d + " 作れない");
     if (dk.join() === prev) sameAsPrev++; prev = dk.join();
@@ -173,6 +174,24 @@ async function newPage(w = 390, ctx) {
   p.on("console", (m) => { if (m.type() === "error" && !/ERR_FAILED|net::/.test(m.text())) errors.push(m.text()); });
   await p.goto(url); await p.waitForTimeout(200);
   return p;
+}
+{
+  // おもしろさ（2026-12-22）：上級の44%が前の日の上級と同じ種類・4択の正解が大きさの真ん中が94%だった → 2026-12-24 以降の日から直した。過去の日は変えない
+  const h = createHash("sha1");
+  for (let i = 0; i < 47; i++) { const d = new Date(Date.parse("2026-11-07") + i * 864e5).toISOString().slice(0, 10); for (const t of [...G.dailyTags(d), ...G.hardTags(d)]) { const P = G.make(t); h.update(JSON.stringify([t, P.q, P.opts, P.ans])); } }
+  check("過去の日（2026-11-07〜12-23）の問題は、上級の選び方・選び肢の作り方を直しても変わらない", h.digest("hex").slice(0, 16) === "a07cbf0a51028692");
+  let n = 0, same = 0, extra = 0, prev1 = [];
+  for (let i = 0; i < 365 * 3; i++) {
+    const d = new Date(Date.parse(G.HARD_FROM) + i * 864e5).toISOString().slice(0, 10), ks = G.hardTags(d).map((t) => t.split("|")[0]);
+    if (i >= 1) { n++; if (ks.some((k) => prev1.includes(k))) same++; }
+    if (ks.filter((k) => G.HARD_EXTRA.includes(k)).length > 1) extra++;
+    prev1 = ks;
+  }
+  check("2026-12-24 以降の3年分：上級に、前の日の上級と同じ種類が出ない・足したふつうの種類は1日1つまで", n > 1000 && same === 0 && extra === 0, `前の日と同じ ${same}/${n}・足した種類が2つ ${extra}`);
+  let m = 0, mid = 0;
+  const num = (o) => Number(String(o).replace(/[^0-9]/g, "")) || 0;
+  for (let i = 0; i < 120; i++) { const d = new Date(Date.parse(G.FRESH_FROM) + i * 864e5).toISOString().slice(0, 10); for (const t of [...G.dailyTags(d), ...G.hardTags(d)]) { const P = G.make(t), v = P.opts.map(num), a = num(P.ans); if (v.length !== 4 || new Set(v).size !== 4) continue; m++; const r = [...v].sort((x, y) => x - y).indexOf(a); if (r > 0 && r < 3) mid++; } }
+  check("2026-12-24 以降の4択：正解が大きさの真ん中にある割合が、でたらめ（50%）＋25ポイント以下（真ん中を選ぶだけで当たらない）", m > 500 && mid / m <= 0.75, `${mid}/${m}`);
 }
 const closeHow = async (p) => { await firstClose(p); };
 const ansIdx = (p) => p.evaluate(() => { const c = __km.cur(); return c.P.opts.indexOf(c.P.ans); });
